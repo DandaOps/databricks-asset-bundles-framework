@@ -1,0 +1,26 @@
+# Feature View (Unity Catalog feature): records per entity over a trailing 7 days, sliding daily.
+# A Feature View is a definition; it computes nothing until it is materialized or used in
+# create_training_set. Changing any key except description recreates it.
+# The bronze table and the columns ${var.feature_entity_column} / ${var.feature_timestamp_column}
+# must exist when the feature is created: run the ingest job once in each environment first.
+# Readers need READ FEATURE on the features schema (granted by its owner, the bundles service principal).
+resources:
+  features:
+    {{.project_name}}_records_7d:
+      full_name: ${var.catalog}.${resources.schemas.features.name}.{{.project_name}}_records_7d
+      description: Records per ${var.feature_entity_column} over a trailing 7 days
+      source:
+        delta_table_source:
+          full_name: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+      entities:
+        - name: ${var.feature_entity_column}
+      timeseries_column:
+        name: ${var.feature_timestamp_column}
+      function:
+        aggregation_function:
+          count_function:
+            input: ${var.feature_entity_column}
+          time_window:
+            sliding:
+              window_duration: 604800s     # 7 days
+              slide_duration: 86400s       # 1 day

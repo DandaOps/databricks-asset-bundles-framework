@@ -1,0 +1,45 @@
+resources:
+  jobs:
+    {{.project_name}}_ingest:
+      name: {{.project_name}}_ingest
+      trigger:
+        file_arrival:                    # Data Factory / upstream writes into the landing volume (Platform)
+          url: /Volumes/${var.catalog}/landing/files/
+{{template `job_settings` .}}
+{{template `job_compute` .}}
+      tasks:
+        - task_key: ingest
+{{template `task_compute` .}}
+          python_wheel_task:
+            package_name: {{.project_name}}
+            entry_point: ingest
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.bronze.name}
+              - --source=/Volumes/${var.catalog}/landing/files/
+              - --checkpoint=/Volumes/${var.catalog}/${resources.schemas.bronze.name}/${resources.volumes.checkpoints.name}/ingest
+{{- template `task_libs` .}}
+{{- if eq .include_vector_search "yes" }}
+        - task_key: documents            # source table of the Vector Search index (Change Data Feed on)
+          depends_on:
+            - task_key: ingest
+{{template `task_compute` .}}
+          python_wheel_task:
+            package_name: {{.project_name}}
+            entry_point: documents
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.bronze.name}
+{{- template `task_libs` .}}
+{{- end }}
+{{- if eq .include_sql "yes" }}
+        - task_key: snapshot             # SQL file on the shared SQL warehouse
+          depends_on:
+            - task_key: ingest
+          sql_task:
+            warehouse_id: ${var.warehouse_id}
+            file:
+              path: ../src/sql/{{.project_name}}_snapshot.sql
+            parameters:
+              catalog: ${var.catalog}
+{{- end }}

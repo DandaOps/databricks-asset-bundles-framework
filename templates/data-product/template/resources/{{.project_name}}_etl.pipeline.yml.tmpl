@@ -1,0 +1,12 @@
+resources:
+  pipelines:
+    {{.project_name}}_etl:
+      name: {{.project_name}}_etl
+      catalog: ${var.catalog}
+      schema: ${resources.schemas.curated.name}
+      serverless: true
+      configuration:
+        bronze_table: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+      libraries:
+        - glob:
+            include: ../src/{{.project_name}}/transformations/**

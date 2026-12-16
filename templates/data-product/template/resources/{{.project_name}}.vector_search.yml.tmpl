@@ -1,0 +1,37 @@
+# Vector Search endpoint and a Delta Sync index on the documents table.
+# The documents table (written by the ingest job, task "documents") must exist when the
+# index is created: run the ingest job once in each environment before that deploy.
+resources:
+  vector_search_endpoints:
+    {{.project_name}}_vs:
+      name: {{template `kebab_name` .}}-vs
+      endpoint_type: STANDARD
+
+  vector_search_indexes:
+    {{.project_name}}_documents_index:
+      name: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_documents_index
+      endpoint_name: ${resources.vector_search_endpoints.{{.project_name}}_vs.name}
+      primary_key: id
+      index_type: DELTA_SYNC
+      delta_sync_index_spec:
+        source_table: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_documents
+        pipeline_type: TRIGGERED
+        embedding_source_columns:
+          - name: text
+            embedding_model_endpoint_name: ${var.embedding_model_endpoint}
+
+targets:
+  test:
+    resources:
+      vector_search_indexes:
+        {{.project_name}}_documents_index:
+          grants:
+            - principal: {{.engineers_group}}
+              privileges: [SELECT]
+  prod:
+    resources:
+      vector_search_indexes:
+        {{.project_name}}_documents_index:
+          grants:
+            - principal: {{.engineers_group}}
+              privileges: [SELECT]

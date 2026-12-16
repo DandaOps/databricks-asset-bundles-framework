@@ -1,0 +1,43 @@
+{{skip "__preamble"}}
+{{ if ne .include_pipeline "yes" }}
+  {{ skip "resources/{{.project_name}}_etl.pipeline.yml" }}
+  {{ skip "src/{{.project_name}}/transformations" }}
+{{ end }}
+{{ if ne .include_sql "yes" }}
+  {{ skip "resources/{{.project_name}}.sql.yml" }}
+  {{ skip "src/sql" }}
+  {{ skip "src/dashboards" }}
+{{ end }}
+{{ if ne .include_quality "yes" }}
+  {{ skip "resources/{{.project_name}}.quality.yml" }}
+{{ end }}
+{{ if ne .include_ml "yes" }}
+  {{ skip "resources/{{.project_name}}.ml.yml" }}
+  {{ skip "src/{{.project_name}}/ml.py" }}
+  {{ skip "tests/ml_test.py" }}
+{{ end }}
+{{ if or (ne .include_ml "yes") (ne .include_serving "yes") }}
+  {{ skip "resources/{{.project_name}}.serving.yml" }}
+{{ end }}
+{{ if ne .include_app "yes" }}
+  {{ skip "resources/{{.project_name}}.app.yml" }}
+  {{ skip "src/app" }}
+  {{ skip "tests/app_test.py" }}
+{{ end }}
+{{ if ne .include_lakebase "yes" }}
+  {{ skip "resources/{{.project_name}}.lakebase.yml" }}
+{{ end }}
+{{ if ne .include_vector_search "yes" }}
+  {{ skip "resources/{{.project_name}}.vector_search.yml" }}
+  {{ skip "src/{{.project_name}}/documents.py" }}
+  {{ skip "tests/documents_test.py" }}
+{{ end }}
+{{ if ne .include_genie "yes" }}
+  {{ skip "resources/{{.project_name}}.genie.yml" }}
+{{ end }}
+{{ if ne .include_features "yes" }}
+  {{ skip "resources/{{.project_name}}.features.yml" }}
+{{ end }}
+{{ if ne .include_ai_gateway "yes" }}
+  {{ skip "resources/{{.project_name}}.ai_gateway.yml" }}
+{{ end }}

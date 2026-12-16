@@ -1,0 +1,121 @@
+{
+  "datasets": [
+    {
+      "name": "bronze_rows",
+      "displayName": "Bronze rows",
+      "queryLines": [
+        "SELECT count(*) AS row_count FROM {{.project_name}}_raw"
+      ]
+    },
+    {
+      "name": "snapshots",
+      "displayName": "Row count history",
+      "queryLines": [
+        "SELECT snapshot_ts, row_count FROM {{.project_name}}_snapshots ORDER BY snapshot_ts"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "Overview",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "rows",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "bronze_rows",
+                  "fields": [
+                    {
+                      "name": "row_count",
+                      "expression": "`row_count`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "row_count",
+                  "displayName": "Rows"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Rows in bronze"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 2,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "history",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "snapshots",
+                  "fields": [
+                    {
+                      "name": "snapshot_ts",
+                      "expression": "`snapshot_ts`"
+                    },
+                    {
+                      "name": "row_count",
+                      "expression": "`row_count`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "snapshot_ts",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "Snapshot"
+                },
+                "y": {
+                  "fieldName": "row_count",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Rows"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Row count history"
+              }
+            }
+          },
+          "position": {
+            "x": 2,
+            "y": 0,
+            "width": 4,
+            "height": 6
+          }
+        }
+      ]
+    }
+  ]
+}

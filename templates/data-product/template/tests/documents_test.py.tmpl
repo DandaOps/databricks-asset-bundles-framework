@@ -1,0 +1,5 @@
+from {{.project_name}}.documents import documents_table
+
+
+def test_documents_table():
+    assert documents_table("dev_x", "bronze") == "dev_x.bronze.{{.project_name}}_documents"

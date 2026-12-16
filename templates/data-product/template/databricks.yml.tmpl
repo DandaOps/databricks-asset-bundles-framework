@@ -1,0 +1,195 @@
+# DandaOps data product: {{.project_name}}
+bundle:
+  name: {{.project_name}}
+  uuid: {{bundle_uuid}}
+{{- if or (eq .include_features "yes") (eq .include_ai_gateway "yes") (eq .include_lakebase "yes") (eq .include_genie "yes") }}
+  databricks_cli_version: ">= {{template `cli_version` .}}"   # oldest CLI that supports every selected resource type
+{{- end }}
+
+include:
+  - resources/*.yml
+
+artifacts:
+  product:                       # this repository -> dist/*.whl
+    type: whl
+    build: uv build --wheel
+    path: .
+  dbx_lib:                       # CI checks out the framework (cicd.yaml ref) into .framework/
+    type: whl
+    build: uv build --wheel
+    path: ./.framework/lib
+
+variables:
+  catalog:
+    description: Unity Catalog catalog of this environment (created by the Platform, 4-workspace)
+  run_as_sp:
+    description: Application ID of bundles-<product>-<env>; CI sets BUNDLE_VAR_run_as_sp
+    default: ""
+{{- if eq .compute "serverless" }}
+  serverless_environment_version:
+    description: Serverless environment version of the job tasks
+    default: "4"
+{{- else }}
+{{- if .instance_pool }}
+  instance_pool_id:
+    description: Platform instance pool, looked up by name (sets the node type)
+    lookup:
+      instance_pool: {{.instance_pool}}
+{{- else }}
+  node_type:
+    description: Worker node type (must be allowed by the cluster policy)
+    default: {{template `node_type` .}}
+{{- end }}
+  spark_version:
+    default: 15.4.x-scala2.12
+{{- if eq .include_ml "yes" }}
+  ml_spark_version:
+    description: Databricks Runtime for Machine Learning (training job)
+    default: 15.4.x-cpu-ml-scala2.12
+{{- end }}
+  max_workers:
+    description: Upper bound for autoscaling (the cluster policy caps it per environment)
+    default: 2
+  policy_id:
+    description: Platform cluster policy, looked up by name (no IDs in the repository)
+    lookup:
+      cluster_policy: bundles-{{.catalog_base}}
+{{- end }}
+  job_timeout_seconds:
+    description: Hard timeout of one job run (0 = none)
+    default: 7200
+  job_duration_warning_seconds:
+    description: Health rule; runs longer than this raise a duration warning
+    default: 3600
+{{- if .notification_destination }}
+  notification_destination_id:
+    description: Platform notification destination, looked up by name
+    lookup:
+      notification_destination: {{.notification_destination}}
+{{- end }}
+{{- if or (eq .include_sql "yes") (eq .include_quality "yes") (eq .include_app "yes") (eq .include_genie "yes") }}
+  warehouse_id:
+    description: Shared SQL warehouse of the Platform (CAN_USE for the bundles service principal), looked up by name
+    lookup:
+      warehouse: {{.warehouse_name}}
+{{- end }}
+{{- if and (eq .include_ml "yes") (eq .include_serving "yes") }}
+  serving_model_version:
+    description: Registered model version served by the endpoint
+    default: "1"
+{{- end }}
+{{- if eq .include_vector_search "yes" }}
+  embedding_model_endpoint:
+    description: Embedding model serving endpoint of the Vector Search index; set it before deploy
+    default: ""
+{{- end }}
+{{- if eq .include_lakebase "yes" }}
+  lakebase_min_cu:
+    description: Lakebase primary endpoint, minimum compute units (scales to zero when idle)
+    default: 0.5
+  lakebase_max_cu:
+    description: Lakebase primary endpoint, maximum compute units (max - min <= 16)
+    default: 2
+{{- if eq .lakebase_sync "yes" }}
+  lakebase_sync_primary_key:
+    description: Unique, non-null column of the bronze table used as primary key of the synced table
+    default: id
+{{- end }}
+{{- end }}
+{{- if eq .include_features "yes" }}
+  feature_entity_column:
+    description: Entity (key) column of the bronze table for the Feature View
+    default: id
+  feature_timestamp_column:
+    description: Event time column of the bronze table for the Feature View
+    default: event_time
+{{- end }}
+{{- if eq .include_ai_gateway "yes" }}
+  foundation_model:
+    description: Databricks-served foundation model of the model service (Unity Catalog name system.ai.<model>); set it before deploy
+    default: ""
+  ai_gateway_tokens_per_hour:
+    description: Token limit per user and hour on the model service (cost guard)
+    default: 100000
+{{- if ne .model_provider "none" }}
+  external_model:
+    description: Provider-side model ID of the model provider service (fallback destination); set it before deploy
+    default: ""
+  external_model_api_type:
+    description: Native API type of that model as listed by the AI Gateway (e.g. openai/v1/chat/completions)
+    default: openai/v1/chat/completions
+{{- end }}
+{{- if eq .model_provider "amazon_bedrock" }}
+  model_provider_region:
+    description: AWS region of Amazon Bedrock
+    default: us-east-1
+{{- end }}
+{{- if eq .model_provider "azure_openai" }}
+  model_provider_base_url:
+    description: Azure OpenAI endpoint, https://<resource>.openai.azure.com
+{{- if .model_provider_base_url }}
+    default: {{.model_provider_base_url}}
+{{- end }}
+{{- end }}
+{{- if or (eq .model_provider "amazon_bedrock") (eq .model_provider "azure_openai") }}
+  model_provider_credential:
+    description: Platform service credential svc-<customer>-<env>-{{.model_provider_credential}} (ACCESS for the bundles service principal)
+{{- end }}
+{{- end }}
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: {{.dev_host}}
+    variables:
+      catalog: dev_{{.catalog_base}}
+{{- if and (eq .include_ai_gateway "yes") (or (eq .model_provider "amazon_bedrock") (eq .model_provider "azure_openai")) }}
+      model_provider_credential: svc-{{template `customer` .}}-dev-{{.model_provider_credential}}
+{{- end }}
+
+  test:
+    mode: production
+    workspace:
+      host: {{.test_host}}
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    run_as:
+      service_principal_name: ${var.run_as_sp}
+    variables:
+      catalog: test_{{.catalog_base}}
+{{- if and (eq .include_ai_gateway "yes") (or (eq .model_provider "amazon_bedrock") (eq .model_provider "azure_openai")) }}
+      model_provider_credential: svc-{{template `customer` .}}-test-{{.model_provider_credential}}
+{{- end }}
+    permissions:
+      - service_principal_name: ${var.run_as_sp}
+        level: CAN_MANAGE
+      - group_name: {{.engineers_group}}
+        level: CAN_VIEW
+    presets:
+      tags:
+        product: {{.catalog_base}}
+        env: test
+
+  prod:
+    mode: production
+    workspace:
+      host: {{.prod_host}}
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    run_as:
+      service_principal_name: ${var.run_as_sp}
+    variables:
+      catalog: prod_{{.catalog_base}}
+{{- if and (eq .include_ai_gateway "yes") (or (eq .model_provider "amazon_bedrock") (eq .model_provider "azure_openai")) }}
+      model_provider_credential: svc-{{template `customer` .}}-prod-{{.model_provider_credential}}
+{{- end }}
+    permissions:
+      - service_principal_name: ${var.run_as_sp}
+        level: CAN_MANAGE
+      - group_name: {{.engineers_group}}
+        level: CAN_VIEW
+    presets:
+      tags:
+        product: {{.catalog_base}}
+        env: prod
+      jobs_max_concurrent_runs: 1

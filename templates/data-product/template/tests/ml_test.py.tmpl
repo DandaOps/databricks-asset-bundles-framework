@@ -1,0 +1,12 @@
+import pytest
+
+from {{.project_name}}.ml import model_full_name
+
+
+def test_model_full_name():
+    assert model_full_name("dev_x", "ml", "{{.project_name}}_model") == "dev_x.ml.{{.project_name}}_model"
+
+
+def test_model_full_name_rejects_invalid():
+    with pytest.raises(ValueError):
+        model_full_name("dev_x", "ml", "Bad-Name")

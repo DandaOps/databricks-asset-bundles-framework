@@ -1,0 +1,29 @@
+# Genie space (AI/BI) on the bronze table, queried through the shared SQL warehouse (the deploying
+# identity's warehouse access is embedded). Users ask with their own Unity Catalog permissions
+# (SELECT on the tables); read access to the space lets them ask (test/prod: engineers group
+# through the bundle permissions).
+# The tables must exist when the space is created: run the ingest job once in each environment
+# before the first deploy that contains this file.
+resources:
+  genie_spaces:
+    {{.project_name}}_genie:
+      title: {{.project_name}} questions
+      description: Ask questions about the {{.project_name}} data in natural language
+      warehouse_id: ${var.warehouse_id}
+      serialized_space:                    # same format as `databricks bundle generate genie-space`
+        version: 2
+        config:
+          sample_questions:
+            - id: "00000000000000000000000000000001"
+              question: ["How many records were ingested per day?"]
+        data_sources:
+          tables:                          # sorted by identifier
+            - identifier: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+{{- if eq .include_pipeline "yes" }}
+            - identifier: ${var.catalog}.${resources.schemas.curated.name}.{{.project_name}}_curated
+{{- end }}
+        instructions:
+          text_instructions:
+            - id: "00000000000000000000000000000002"
+              content: ["{{.project_name}}_raw holds the records loaded from the landing volume as they arrived."]
+

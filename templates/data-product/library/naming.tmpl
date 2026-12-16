@@ -1,0 +1,8 @@
+{{ define `node_type` }}{{ if eq .cloud "aws" }}m6gd.large{{ else }}Standard_D4ds_v5{{ end }}{{ end }}
+{{ define `kebab_name` }}{{ (regexp "_").ReplaceAllString .project_name "-" }}{{ end }}
+{{ define `wheel_libs` }}            - whl: ../dist/*.whl                  # relative to this resources/*.yml file
+            - whl: ../.framework/lib/dist/*.whl{{ end }}
+{{/* <customer> of project_name <customer>_<product>, as used in Platform names (svc-<customer>-<env>-<name>). */}}
+{{ define `customer` }}{{ (regexp "_").ReplaceAllString ((regexp (print "_" .catalog_base "$")).ReplaceAllString .project_name "") "-" }}{{ end }}
+{{/* Minimum Databricks CLI version for the selected resources (only called when one of them is selected). */}}
+{{ define `cli_version` }}{{ if eq .include_features "yes" }}1.22.0{{ else if eq .include_ai_gateway "yes" }}1.17.0{{ else if eq .include_lakebase "yes" }}1.16.0{{ else if eq .include_genie "yes" }}1.3.0{{ end }}{{ end }}

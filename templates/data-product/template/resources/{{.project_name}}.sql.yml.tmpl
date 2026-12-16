@@ -1,0 +1,33 @@
+# SQL workloads on the shared Platform SQL warehouse (${var.warehouse_id}, lookup by name)
+resources:
+  dashboards:
+    {{.project_name}}_overview:
+      display_name: {{.project_name}} overview
+      file_path: ../src/dashboards/{{.project_name}}_overview.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: ${var.catalog}            # dataset queries use unqualified table names
+      dataset_schema: ${resources.schemas.bronze.name}
+      embed_credentials: false                   # viewers query with their own permissions
+
+  alerts:
+    {{.project_name}}_empty_bronze:
+      display_name: {{.project_name}} bronze table is empty
+      warehouse_id: ${var.warehouse_id}
+      query_text: SELECT count(*) AS row_count FROM ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+      evaluation:
+        source:
+          name: row_count
+        comparison_operator: LESS_THAN
+        threshold:
+          value:
+            double_value: 1
+        empty_result_state: TRIGGERED
+{{- if .notification_destination }}
+        notification:
+          notify_on_ok: true
+          subscriptions:
+            - destination_id: ${var.notification_destination_id}
+{{- end }}
+      schedule:
+        quartz_cron_schedule: "0 0 7 * * ?"      # daily 07:00
+        timezone_id: UTC

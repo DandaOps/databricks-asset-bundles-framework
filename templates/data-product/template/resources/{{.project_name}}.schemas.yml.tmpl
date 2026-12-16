@@ -1,0 +1,42 @@
+resources:
+  schemas:
+    bronze:
+      catalog_name: ${var.catalog}
+      name: bronze
+      comment: Raw data ingested from the landing volume
+{{- if eq .include_pipeline "yes" }}
+    curated:
+      catalog_name: ${var.catalog}
+      name: curated
+      comment: Cleaned data produced by the {{.project_name}}_etl pipeline
+{{- end }}
+{{- if eq .include_quality "yes" }}
+    monitoring:
+      catalog_name: ${var.catalog}
+      name: monitoring
+      comment: Metric tables of the data quality monitors
+{{- end }}
+{{- if eq .include_ml "yes" }}
+    ml:
+      catalog_name: ${var.catalog}
+      name: ml
+      comment: Registered models of {{.project_name}}
+{{- end }}
+{{- if eq .include_features "yes" }}
+    features:
+      catalog_name: ${var.catalog}
+      name: features
+      comment: Feature Views of {{.project_name}} (owner = bundles service principal, so CREATE FEATURE is implied)
+{{- end }}
+{{- if eq .include_ai_gateway "yes" }}
+    genai:
+      catalog_name: ${var.catalog}
+      name: genai
+      comment: Unity AI Gateway services and inference tables of {{.project_name}} (owner = bundles service principal, so CREATE SERVICE is implied)
+{{- end }}
+  volumes:
+    checkpoints:                       # outside landing/files, so checkpoints never fire the file-arrival trigger
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.bronze.name}
+      name: checkpoints
+      volume_type: MANAGED

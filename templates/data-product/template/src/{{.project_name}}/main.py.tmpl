@@ -1,0 +1,33 @@
+"""Entry points of the {{.project_name}} data product (python_wheel_task)."""
+from dbx_lib.args import parse_job_args
+from dbx_lib.logging import get_logger
+from dbx_lib.naming import table_name
+
+log = get_logger("{{.project_name}}")
+RAW_TABLE = "{{.project_name}}_raw"
+
+
+def target_table(catalog: str, schema: str) -> str:
+    return table_name(catalog, schema, RAW_TABLE)
+
+
+def ingest(argv: list[str] | None = None) -> None:
+    """Incrementally load new files from the landing volume into the bronze table (Auto Loader)."""
+    args = parse_job_args(["catalog", "schema", "source", "checkpoint"], argv, optional={"format": "json"})
+    target = target_table(args.catalog, args.schema)
+    log.info("ingest start", extra={"source": args.source, "target": target})
+
+    from pyspark.sql import SparkSession  # provided by the Databricks runtime
+
+    spark = SparkSession.builder.getOrCreate()
+    (
+        spark.readStream.format("cloudFiles")
+        .option("cloudFiles.format", args.format)
+        .option("cloudFiles.schemaLocation", f"{args.checkpoint}/schema")
+        .load(args.source)
+        .writeStream.option("checkpointLocation", args.checkpoint)
+        .trigger(availableNow=True)
+        .toTable(target)
+        .awaitTermination()
+    )
+    log.info("ingest done", extra={"target": target})

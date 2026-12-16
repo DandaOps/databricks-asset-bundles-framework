@@ -1,0 +1,8 @@
+"""Lakeflow declarative pipeline: bronze -> curated."""
+from pyspark import pipelines as dp
+
+
+@dp.table(comment="Deduplicated {{.project_name}} records")
+def {{.project_name}}_curated():
+    source = spark.conf.get("bronze_table")  # noqa: F821  (spark is provided by the pipeline runtime)
+    return spark.read.table(source).dropDuplicates()  # noqa: F821

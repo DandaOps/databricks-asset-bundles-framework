@@ -1,0 +1,38 @@
+"""Training entry point of {{.project_name}} (python_wheel_task "train")."""
+from dbx_lib.args import parse_job_args
+from dbx_lib.logging import get_logger
+from dbx_lib.naming import table_name
+
+log = get_logger("{{.project_name}}.ml")
+
+
+def model_full_name(catalog: str, schema: str, model: str) -> str:
+    """Unity Catalog model name ``catalog.schema.model``."""
+    return table_name(catalog, schema, model)
+
+
+def train(argv: list[str] | None = None) -> None:
+    """Log a baseline model (mean of a column) and register a new version in Unity Catalog."""
+    args = parse_job_args(["catalog", "schema", "model", "experiment"], argv)
+    full_name = model_full_name(args.catalog, args.schema, args.model)
+
+    import mlflow  # Databricks Runtime ML / serverless environment
+    import pandas as pd
+
+    class MeanModel(mlflow.pyfunc.PythonModel):
+        def __init__(self, mean: float) -> None:
+            self.mean = mean
+
+        def predict(self, context, model_input: pd.DataFrame, params=None) -> pd.Series:
+            return pd.Series([self.mean] * len(model_input))
+
+    mlflow.set_registry_uri("databricks-uc")
+    mlflow.set_experiment(args.experiment)
+    example = pd.DataFrame({"x": [1.0, 2.0, 3.0]})
+    with mlflow.start_run():
+        mean = float(example["x"].mean())
+        mlflow.log_metric("mean", mean)
+        mlflow.pyfunc.log_model(
+            "model", python_model=MeanModel(mean), input_example=example, registered_model_name=full_name
+        )
+    log.info("model registered", extra={"model": full_name})

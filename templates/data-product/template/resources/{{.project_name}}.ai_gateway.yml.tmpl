@@ -1,0 +1,127 @@
+# Unity AI Gateway services in the genai schema (Unity Catalog securables, owner = bundles service principal).
+# Callers need EXECUTE on the service plus USE CATALOG / USE SCHEMA. No credential is stored in this file:
+{{- if or (eq .model_provider "amazon_bedrock") (eq .model_provider "azure_openai") }}
+# the provider authenticates with the Platform service credential ${var.model_provider_credential}.
+{{- else if ne .model_provider "none" }}
+# the provider API key is read at request time from the Unity Catalog secret
+# ${var.catalog}.{{.model_provider_secret}} (created outside the repository, READ SECRET for the bundles service principal).
+{{- else }}
+# the model service routes to a Databricks-served foundation model.
+{{- end }}
+{{- if or (ne .model_provider "none") .mcp_connection }}
+# Calls to external providers and MCP servers leave through serverless egress: with restricted
+# network policies the Platform must allow their host names.
+{{- end }}
+resources:
+  model_services:
+    {{.project_name}}_llm:
+      parent: schemas/${var.catalog}.${resources.schemas.genai.name}
+      model_service_id: {{.project_name}}_llm
+      comment: Governed LLM endpoint of {{.project_name}}
+      config:
+        routing:
+          destinations:
+            - name: foundation
+              destination_type: DESTINATION_TYPE_PAY_PER_TOKEN_FOUNDATION_MODEL
+              pay_per_token_config:
+                model: models/${var.foundation_model}
+              traffic_percentage: 100
+{{- if ne .model_provider "none" }}
+          fallback:                        # tried when the foundation model fails
+            destinations:
+              - name: external
+                destination_type: DESTINATION_TYPE_EXTERNAL_FOUNDATION_MODEL
+                external_model_config:
+                  model_provider_service: ${resources.model_provider_services.{{.project_name}}_provider.name}
+                  target:
+                    model: ${var.external_model}
+{{- end }}
+        rate_limits:
+          - key: RATE_LIMIT_KEY_USER_DEFAULT  # every user
+            renewal_period: RATE_LIMIT_RENEWAL_PERIOD_HOUR
+            tokens: ${var.ai_gateway_tokens_per_hour}
+        inference_table:                   # request / response payloads as a Delta table
+          parent: schemas/${var.catalog}.${resources.schemas.genai.name}
+          table_name_prefix: {{.project_name}}_llm
+{{- if ne .model_provider "none" }}
+
+  model_provider_services:
+    {{.project_name}}_provider:
+      parent: schemas/${var.catalog}.${resources.schemas.genai.name}
+      model_provider_service_id: {{.project_name}}_provider
+      comment: External model provider of {{.project_name}} (queried through the model service)
+      config:
+{{- if eq .model_provider "amazon_bedrock" }}
+        provider_type: EXTERNAL_MODEL_PROVIDER_TYPE_AMAZON_BEDROCK
+        amazon_bedrock:
+          direct:
+            region: ${var.model_provider_region}
+            service_credential:
+              name: credentials/${var.model_provider_credential}
+{{- else if eq .model_provider "azure_openai" }}
+        provider_type: EXTERNAL_MODEL_PROVIDER_TYPE_AZURE_OPENAI
+        azure_openai:
+          direct:
+            base_url: ${var.model_provider_base_url}
+            service_credential:
+              name: credentials/${var.model_provider_credential}
+{{- else if eq .model_provider "openai" }}
+        provider_type: EXTERNAL_MODEL_PROVIDER_TYPE_OPENAI
+        openai:
+          direct:
+            api_key:
+              secret_reference:
+                name: secrets/${var.catalog}.{{.model_provider_secret}}
+{{- end }}
+        allow_all_targets: false           # only the models listed in targets are routable
+        targets:
+          - model: ${var.external_model}
+            native_api_types:
+              - ${var.external_model_api_type}
+{{- end }}
+{{- if .mcp_connection }}
+
+  mcp_services:
+    {{.project_name}}_mcp:
+      parent: schemas/${var.catalog}.${resources.schemas.genai.name}
+      mcp_service_id: {{.project_name}}_mcp
+      comment: MCP server of {{.project_name}} through the Platform connection {{.mcp_connection}}
+      config:
+        source_connection:
+          name: connections/${var.catalog}.{{.mcp_connection}}
+        include_tool_selectors: []         # empty = every tool; list names or prefixes (read_*) to restrict
+        rate_limits:
+          - key: RATE_LIMIT_KEY_USER_DEFAULT
+            renewal_period: RATE_LIMIT_RENEWAL_PERIOD_MINUTE
+            requests: 60
+{{- end }}
+
+targets:
+  test:
+    resources:
+      model_services:
+        {{.project_name}}_llm:
+          grants:
+            - principal: {{.engineers_group}}
+              privileges: [EXECUTE]
+{{- if .mcp_connection }}
+      mcp_services:
+        {{.project_name}}_mcp:
+          grants:
+            - principal: {{.engineers_group}}
+              privileges: [EXECUTE]
+{{- end }}
+  prod:
+    resources:
+      model_services:
+        {{.project_name}}_llm:
+          grants:
+            - principal: {{.engineers_group}}
+              privileges: [EXECUTE]
+{{- if .mcp_connection }}
+      mcp_services:
+        {{.project_name}}_mcp:
+          grants:
+            - principal: {{.engineers_group}}
+              privileges: [EXECUTE]
+{{- end }}

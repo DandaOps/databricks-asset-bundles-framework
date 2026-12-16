@@ -1,0 +1,12 @@
+import pytest
+
+from {{.project_name}}.main import target_table
+
+
+def test_target_table():
+    assert target_table("dev_x", "bronze") == "dev_x.bronze.{{.project_name}}_raw"
+
+
+def test_target_table_rejects_invalid_catalog():
+    with pytest.raises(ValueError):
+        target_table("Dev-X", "bronze")

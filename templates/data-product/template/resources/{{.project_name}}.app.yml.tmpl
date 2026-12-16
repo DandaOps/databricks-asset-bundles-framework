@@ -1,0 +1,20 @@
+# Databricks App (Python). The app runs as its own service principal; the bundle gives it
+# CAN_USE on the shared SQL warehouse. Grant it SELECT on the bronze table to see data.
+resources:
+  apps:
+    {{.project_name}}_app:
+      name: {{template `kebab_name` .}}-app             # lowercase letters, digits, hyphens (max 30)
+      description: {{.project_name}} data product app
+      source_code_path: ../src/app
+      config:
+        command: ["python", "app.py"]
+        env:
+          - name: WAREHOUSE_ID
+            value_from: sql-warehouse
+          - name: SOURCE_TABLE
+            value: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+      resources:
+        - name: sql-warehouse
+          sql_warehouse:
+            id: ${var.warehouse_id}
+            permission: CAN_USE

@@ -1,0 +1,52 @@
+{{/* Job-level settings shared by every job: timeout, queue, health rule, notifications. */}}
+{{ define `job_settings` }}      timeout_seconds: ${var.job_timeout_seconds}
+      queue:
+        enabled: true
+      health:
+        rules:
+          - metric: RUN_DURATION_SECONDS
+            op: GREATER_THAN
+            value: ${var.job_duration_warning_seconds}
+{{- if .notification_destination }}
+      webhook_notifications:             # Platform notification destination (lookup by name)
+        on_failure:
+          - id: ${var.notification_destination_id}
+        on_duration_warning_threshold_exceeded:
+          - id: ${var.notification_destination_id}
+{{- end }}
+{{- if .notification_email }}
+      email_notifications:
+        on_failure:
+          - {{.notification_email}}
+{{- end }}{{ end }}
+
+{{/* Job compute: classic job cluster under the Platform policy, or a serverless environment. */}}
+{{ define `job_compute` }}{{ if eq .compute "serverless" }}      environments:                      # serverless; the Platform usage policy is applied automatically
+        - environment_key: default
+          spec:
+            environment_version: "${var.serverless_environment_version}"
+            dependencies:
+              - ../dist/*.whl                # relative to this resources/*.yml file
+              - ../.framework/lib/dist/*.whl{{ else }}      job_clusters:
+        - job_cluster_key: small
+          new_cluster:
+            policy_id: ${var.policy_id}
+            apply_policy_default_values: true
+{{- if .instance_pool }}
+            instance_pool_id: ${var.instance_pool_id}          # node type comes from the Platform pool
+            driver_instance_pool_id: ${var.instance_pool_id}
+{{- else }}
+            node_type_id: ${var.node_type}
+{{- end }}
+            spark_version: ${var.spark_version}
+            autoscale:
+              min_workers: 1
+              max_workers: ${var.max_workers}{{ end }}{{ end }}
+
+{{/* Task compute reference (indented for a task under tasks:). */}}
+{{ define `task_compute` }}{{ if eq .compute "serverless" }}          environment_key: default{{ else }}          job_cluster_key: small{{ end }}{{ end }}
+
+{{/* Task libraries (classic only; serverless installs them from the environment). */}}
+{{ define `task_libs` }}{{ if ne .compute "serverless" }}
+          libraries:
+{{template `wheel_libs` .}}{{ end }}{{ end }}

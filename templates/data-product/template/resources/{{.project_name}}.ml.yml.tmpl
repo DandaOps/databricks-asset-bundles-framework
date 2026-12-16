@@ -1,0 +1,83 @@
+# MLflow experiment, Unity Catalog registered model and the training job.
+# Platform grants CREATE_MODEL on the catalog to bundles-<product>-<env>.
+resources:
+  experiments:
+    {{.project_name}}_training:
+      name: /Workspace/Users/${workspace.current_user.userName}/{{.project_name}}_training
+
+  registered_models:
+    {{.project_name}}_model:
+      catalog_name: ${var.catalog}
+      schema_name: ${resources.schemas.ml.name}
+      name: {{.project_name}}_model
+      comment: Model trained by the {{.project_name}}_train job
+
+  jobs:
+    {{.project_name}}_train:
+      name: {{.project_name}}_train
+{{template `job_settings` .}}
+{{- if eq .compute "serverless" }}
+      environments:
+        - environment_key: ml
+          spec:
+            environment_version: "${var.serverless_environment_version}"
+            dependencies:
+              - mlflow-skinny[databricks]
+              - ../dist/*.whl
+              - ../.framework/lib/dist/*.whl
+{{- else }}
+      job_clusters:
+        - job_cluster_key: ml              # Databricks Runtime ML (MLflow preinstalled)
+          new_cluster:
+            policy_id: ${var.policy_id}
+            apply_policy_default_values: true
+{{- if .instance_pool }}
+            instance_pool_id: ${var.instance_pool_id}
+            driver_instance_pool_id: ${var.instance_pool_id}
+{{- else }}
+            node_type_id: ${var.node_type}
+{{- end }}
+            spark_version: ${var.ml_spark_version}
+            num_workers: 0
+            spark_conf:
+              spark.master: local[*, 4]
+              spark.databricks.cluster.profile: singleNode
+            custom_tags:
+              ResourceClass: SingleNode
+{{- end }}
+      tasks:
+        - task_key: train
+{{- if eq .compute "serverless" }}
+          environment_key: ml
+{{- else }}
+          job_cluster_key: ml
+{{- end }}
+          python_wheel_task:
+            package_name: {{.project_name}}
+            entry_point: train
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.ml.name}
+              - --model=${resources.registered_models.{{.project_name}}_model.name}
+              - --experiment=${resources.experiments.{{.project_name}}_training.name}
+{{- template `task_libs` .}}
+
+targets:
+  test:
+    resources:
+      registered_models:
+        {{.project_name}}_model:
+          grants:
+            - principal: ${var.run_as_sp}
+              privileges: [ALL_PRIVILEGES]
+            - principal: {{.engineers_group}}
+              privileges: [EXECUTE]
+  prod:
+    resources:
+      registered_models:
+        {{.project_name}}_model:
+          grants:
+            - principal: ${var.run_as_sp}
+              privileges: [ALL_PRIVILEGES]
+            - principal: {{.engineers_group}}
+              privileges: [EXECUTE]

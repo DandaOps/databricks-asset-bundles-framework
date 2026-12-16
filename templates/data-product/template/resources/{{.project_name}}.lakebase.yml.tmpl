@@ -1,0 +1,86 @@
+# Lakebase Postgres (Beta; Lakebase Autoscaling, replaces database_instances).
+# Creating the project also creates its root branch "production" with the primary read-write
+# endpoint "primary"; the bundle takes both over (replace_existing) to manage their settings.
+# Products never create Unity Catalog catalogs, so there is no postgres_catalogs resource: the
+# synced table lives in the product catalog and names its branch and database explicitly.
+resources:
+  postgres_projects:
+    {{.project_name}}_db:
+      project_id: {{template `kebab_name` .}}-db
+      display_name: {{.project_name}} operational database
+      pg_version: 17
+      enable_pg_native_login: false        # Databricks OAuth identities only, no passwords
+      custom_tags:
+        - key: product
+          value: {{.catalog_base}}
+
+  postgres_branches:
+    {{.project_name}}_production:
+      parent: ${resources.postgres_projects.{{.project_name}}_db.id}
+      branch_id: production
+      replace_existing: true               # the root branch created with the project
+      no_expiry: true
+
+  postgres_endpoints:
+    {{.project_name}}_primary:
+      parent: ${resources.postgres_branches.{{.project_name}}_production.id}
+      endpoint_id: primary
+      endpoint_type: ENDPOINT_TYPE_READ_WRITE
+      replace_existing: true               # the primary endpoint created with the project
+      autoscaling_limit_min_cu: ${var.lakebase_min_cu}
+      autoscaling_limit_max_cu: ${var.lakebase_max_cu}
+      suspend_timeout_duration: 300s       # scale to zero after 5 idle minutes
+
+  postgres_roles:
+    {{.project_name}}_owner:               # owns the application database; nobody logs in as it
+      parent: ${resources.postgres_branches.{{.project_name}}_production.id}
+      role_id: app-owner
+      postgres_role: app_owner
+      auth_method: NO_LOGIN
+    {{.project_name}}_engineers:           # OAuth login for the engineers group; grant table access in SQL
+      parent: ${resources.postgres_branches.{{.project_name}}_production.id}
+      role_id: engineers
+      postgres_role: {{.engineers_group}}
+      identity_type: GROUP
+      auth_method: LAKEBASE_OAUTH_V1
+
+  postgres_databases:
+    {{.project_name}}_appdb:
+      parent: ${resources.postgres_branches.{{.project_name}}_production.id}
+      database_id: {{template `kebab_name` .}}-app
+      postgres_database: {{.project_name}}
+      role: ${resources.postgres_roles.{{.project_name}}_owner.id}
+
+  postgres_snapshot_schedules:
+    {{.project_name}}_snapshots:
+      branch: ${resources.postgres_branches.{{.project_name}}_production.id}
+      schedule:
+        - daily_schedule:
+            hour: 2                        # UTC
+          retention: 604800s               # 7 days
+{{- if eq .lakebase_sync "yes" }}
+
+  # Reverse ETL (Delta -> Postgres). SNAPSHOT copies the whole table on each sync and needs no
+  # change data feed; TRIGGERED / CONTINUOUS need change data feed on the source.
+  # The bronze table must exist when the synced table is created: run the ingest job once first.
+  postgres_synced_tables:
+    {{.project_name}}_raw_synced:
+      synced_table_id: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw_synced
+      source_table_full_name: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+      branch: ${resources.postgres_branches.{{.project_name}}_production.id}
+      postgres_database: ${resources.postgres_databases.{{.project_name}}_appdb.postgres_database}
+      primary_key_columns:
+        - ${var.lakebase_sync_primary_key}
+      scheduling_policy: SNAPSHOT
+      create_database_objects_if_missing: true
+      new_pipeline_spec:                   # checkpoints and event log in the product catalog
+        storage_catalog: ${var.catalog}
+        storage_schema: ${resources.schemas.bronze.name}
+{{- end }}
+
+targets:
+  prod:
+    resources:
+      postgres_branches:
+        {{.project_name}}_production:
+          is_protected: true               # no delete or reset of the production data

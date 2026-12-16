@@ -1,0 +1,20 @@
+# Model serving endpoint of the registered model.
+# Version ${var.serving_model_version} must exist: run the {{.project_name}}_train job once
+# in each environment before the first deploy that contains this file.
+resources:
+  model_serving_endpoints:
+    {{.project_name}}_endpoint:
+      name: {{template `kebab_name` .}}-endpoint
+      config:
+        served_entities:
+          - name: {{template `kebab_name` .}}-model
+            entity_name: ${var.catalog}.${resources.schemas.ml.name}.${resources.registered_models.{{.project_name}}_model.name}
+            entity_version: ${var.serving_model_version}
+            workload_size: Small
+            scale_to_zero_enabled: true
+      ai_gateway:
+        usage_tracking_config:
+          enabled: true                    # usage in system tables
+      tags:
+        - key: product
+          value: {{.catalog_base}}

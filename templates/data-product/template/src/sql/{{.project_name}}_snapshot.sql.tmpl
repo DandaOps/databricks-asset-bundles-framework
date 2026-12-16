@@ -1,0 +1,9 @@
+-- Row count snapshot of the bronze table (sql_task on the shared SQL warehouse).
+-- :catalog is a task parameter (named parameter marker).
+CREATE TABLE IF NOT EXISTS IDENTIFIER(:catalog || '.bronze.{{.project_name}}_snapshots') (
+  snapshot_ts TIMESTAMP,
+  row_count   BIGINT
+);
+
+INSERT INTO IDENTIFIER(:catalog || '.bronze.{{.project_name}}_snapshots')
+SELECT current_timestamp(), count(*) FROM IDENTIFIER(:catalog || '.bronze.{{.project_name}}_raw');

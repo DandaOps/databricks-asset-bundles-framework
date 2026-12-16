@@ -1,0 +1,20 @@
+# Data quality monitoring (snapshot profile) of the bronze table.
+# The monitored table must exist when the monitor is created: run the ingest job once
+# in each environment before the first deploy that contains this file.
+resources:
+  quality_monitors:
+    {{.project_name}}_raw:
+      table_name: ${var.catalog}.${resources.schemas.bronze.name}.{{.project_name}}_raw
+      output_schema_name: ${var.catalog}.${resources.schemas.monitoring.name}
+      assets_dir: ${workspace.root_path}/monitoring/{{.project_name}}_raw
+      warehouse_id: ${var.warehouse_id}
+      snapshot: {}
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"   # daily 06:00 (paused in dev mode)
+        timezone_id: UTC
+{{- if .notification_email }}
+      notifications:
+        on_failure:
+          email_addresses:
+            - {{.notification_email}}
+{{- end }}
